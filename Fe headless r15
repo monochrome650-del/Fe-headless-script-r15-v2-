@@ -1,0 +1,138 @@
+--FE headless script made by boris
+--use mini head or hide back
+--ONLY R15
+local CATALOG_ID = 92525910806173
+
+local FREEZE_POSE = true
+
+local FREEZE_AT = 0.95
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local InsertService = game:GetService("InsertService")
+local player = Players.LocalPlayer
+
+if getgenv().EmoteHB then
+    getgenv().EmoteHB:Disconnect()
+    getgenv().EmoteHB = nil
+end
+if getgenv().EmoteTrack then
+    pcall(function()
+        getgenv().EmoteTrack:Stop(0)
+        getgenv().EmoteTrack:Destroy()
+    end)
+    getgenv().EmoteTrack = nil
+end
+
+local function extractAnimId(assetId)
+    local idStr = tostring(assetId):match("%d+")
+    if not idStr then return nil end
+    local rbxUrl = "rbxassetid://" .. idStr
+
+    local ok1, objs1 = pcall(function()
+        return game:GetObjects(rbxUrl)
+    end)
+    if ok1 and type(objs1) == "table" then
+        local _, firstObj = next(objs1)
+        if firstObj then
+            if firstObj:IsA("Animation") then return firstObj.AnimationId end
+            local found = firstObj:FindFirstChildWhichIsA("Animation", true)
+            if found then return found.AnimationId end
+        end
+    end
+
+    local ok2, model = pcall(function()
+        return InsertService:LoadAsset(tonumber(idStr))
+    end)
+    if ok2 and model then
+        local found = model:FindFirstChildWhichIsA("Animation", true)
+        if found then
+            local animId = found.AnimationId
+            model:Destroy()
+            return animId
+        end
+        model:Destroy()
+    end
+
+    return rbxUrl
+end
+
+local realAnimId = extractAnimId(CATALOG_ID)
+local currentHumanoid = nil
+
+local function applyFreeze(track)
+    if track.Length <= 0 then return end
+    track.Looped = false
+    track:AdjustSpeed(0)
+    track.TimePosition = math.clamp(track.Length * FREEZE_AT, 0.001, track.Length - 0.001)
+end
+
+local function setupTrack(humanoid)
+    if getgenv().EmoteTrack then
+        pcall(function()
+            getgenv().EmoteTrack:Stop(0)
+            getgenv().EmoteTrack:Destroy()
+        end)
+        getgenv().EmoteTrack = nil
+    end
+
+    local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
+    local anim = Instance.new("Animation")
+    anim.AnimationId = realAnimId
+
+    local success, track = pcall(function()
+        return animator:LoadAnimation(anim)
+    end)
+
+    if success and track then
+        track.Priority = FREEZE_POSE and Enum.AnimationPriority.Action4 or Enum.AnimationPriority.Action2
+        track.Looped = not FREEZE_POSE
+        track:Play(0, 1, FREEZE_POSE and 0 or 1)
+        getgenv().EmoteTrack = track
+
+        if FREEZE_POSE then
+            task.spawn(function()
+                local timeout = 0
+                while track.Length <= 0 and track.Parent ~= nil and timeout < 100 do
+                    timeout += 1
+                    task.wait()
+                end
+                if track.Parent ~= nil and track.Length > 0 then
+                    applyFreeze(track)
+                end
+            end)
+        end
+    end
+end
+
+getgenv().EmoteHB = RunService.Heartbeat:Connect(function()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return end
+
+    if currentHumanoid ~= hum then
+        currentHumanoid = hum
+        setupTrack(hum)
+        return
+    end
+
+    local track = getgenv().EmoteTrack
+    if not track or track.Parent == nil then
+        setupTrack(hum)
+        return
+    end
+
+    if not track.IsPlaying then
+        track:Play(0, 1, FREEZE_POSE and 0 or 1)
+    end
+
+    if FREEZE_POSE and track.Length > 0 then
+        if track.Speed ~= 0 then
+            track:AdjustSpeed(0)
+        end
+        local targetTime = math.clamp(track.Length * FREEZE_AT, 0.001, track.Length - 0.001)
+        if math.abs(track.TimePosition - targetTime) > 0.01 then
+            track.TimePosition = targetTime
+        end
+    end
+end)
