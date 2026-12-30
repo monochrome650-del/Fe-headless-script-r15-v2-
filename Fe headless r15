@@ -1,7 +1,7 @@
 --FE headless script made by boris
 --use mini head or hide back
 --ONLY R15
-local CATALOG_ID = 92525910806173
+local CATALOG_ID = 94809793314655
 
 local FREEZE_POSE = true
 
